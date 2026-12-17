@@ -10,6 +10,7 @@ import { installPresetRosterFilter } from './src/preset-roster.mjs'
 import { installWslFileReferences } from './src/file-references.mjs'
 import { installWorkspaceChangesPaths } from './src/changes-paths.mjs'
 import { installWslDiff } from './src/wsl-diff-v2.mjs'
+import { installLauncherPatch } from './src/open-in-app-env.mjs'
 import { readSettings, userFor, writeSettings } from './src/settings.mjs'
 import { runDoctor, runFix, detectUsers, listWslDistros } from './src/doctor.mjs'
 import { runProjectCheck } from './src/project.mjs'
@@ -102,6 +103,11 @@ export const apply = (ctx) => {
   const fileReferences = installWslFileReferences(ctx)
   const changesPaths = installWorkspaceChangesPaths(ctx)
   const wslDiff = installWslDiff(ctx)
+  // The core "Open In" menu must not hand `ELECTRON_RUN_AS_NODE` to an
+  // Electron application: the whole entry then fails before a window exists.
+  // Wrapping the core route also covers the applications this plugin cannot
+  // launch itself (Cursor, Windsurf, ...), without touching the installation.
+  const openInAppLauncher = installLauncherPatch(webServer)
 
   const bootSettings = readSettings()
   registry.idleMinutes = bootSettings.idleDays * 24 * 60
@@ -135,6 +141,7 @@ export const apply = (ctx) => {
       fileReferences: { installed: fileReferences.installed },
       changesPaths: { installed: changesPaths.installed },
       wslDiff: { installed: wslDiff.installed, stats: wslDiff.stats },
+      openInAppLauncher: openInAppLauncher.status(),
     })],
     ['*', `${BASE}/settings`, async (req, res) => {
       if ((req.method ?? 'GET') === 'GET') return send(res, 200, readSettings())
@@ -149,6 +156,7 @@ export const apply = (ctx) => {
         fileReferences: fileReferences.installed,
         changesPaths: changesPaths.installed,
         wslDiff: wslDiff.installed,
+        openInAppLauncher: openInAppLauncher.status().installed,
       },
     }))],
     ['POST', `${BASE}/doctor/fix`, async (req, res) => {
@@ -273,6 +281,7 @@ export const apply = (ctx) => {
     fileReferences.dispose()
     changesPaths.dispose()
     wslDiff.dispose()
+    openInAppLauncher.restore()
     for (const dispose of disposers) dispose()
   }
 }

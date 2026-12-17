@@ -10,6 +10,7 @@ import { installPresetRosterFilter } from './src/preset-roster.mjs'
 import { installWslFileReferences } from './src/file-references.mjs'
 import { installWorkspaceChangesPaths } from './src/changes-paths.mjs'
 import { installWslDiff } from './src/wsl-diff-v2.mjs'
+import { installWslForgeGit } from './src/forge-git-wsl.mjs'
 import { readSettings, userFor, writeSettings } from './src/settings.mjs'
 import { runDoctor, runFix, detectUsers, listWslDistros } from './src/doctor.mjs'
 import { runProjectCheck } from './src/project.mjs'
@@ -102,6 +103,11 @@ export const apply = (ctx) => {
   const fileReferences = installWslFileReferences(ctx)
   const changesPaths = installWorkspaceChangesPaths(ctx)
   const wslDiff = installWslDiff(ctx)
+  // Forge's Host side runs git through Windows subprocess/sandbox. A WSL
+  // workspace is a UNC share owned by the distribution user, so ACL
+  // preparation fails before git starts. Run Forge's git commands inside the
+  // distribution while keeping the Host's UNC path vocabulary.
+  const wslForgeGit = installWslForgeGit(ctx)
 
   const bootSettings = readSettings()
   registry.idleMinutes = bootSettings.idleDays * 24 * 60
@@ -135,6 +141,7 @@ export const apply = (ctx) => {
       fileReferences: { installed: fileReferences.installed },
       changesPaths: { installed: changesPaths.installed },
       wslDiff: { installed: wslDiff.installed, stats: wslDiff.stats },
+      forgeGit: wslForgeGit.status(),
     })],
     ['*', `${BASE}/settings`, async (req, res) => {
       if ((req.method ?? 'GET') === 'GET') return send(res, 200, readSettings())
@@ -149,6 +156,7 @@ export const apply = (ctx) => {
         fileReferences: fileReferences.installed,
         changesPaths: changesPaths.installed,
         wslDiff: wslDiff.installed,
+        forgeGit: wslForgeGit.installed,
       },
     }))],
     ['POST', `${BASE}/doctor/fix`, async (req, res) => {
@@ -273,6 +281,7 @@ export const apply = (ctx) => {
     fileReferences.dispose()
     changesPaths.dispose()
     wslDiff.dispose()
+    wslForgeGit.dispose()
     for (const dispose of disposers) dispose()
   }
 }

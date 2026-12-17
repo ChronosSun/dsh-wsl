@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Wrap the core `POST /open-in-app/open` route so Electron applications do not
+  inherit the Desktop Host's `ELECTRON_*` selectors (notably
+  `ELECTRON_RUN_AS_NODE`, which made VS Code and other Electron entries exit
+  before a window existed). The wrapper forwards all route arguments —
+  including the owner `peer` — and restores the environment in `finally`.
+  `/state` and `/doctor` report the seam as `openInAppLauncher`.
+
 ## 1.8.2
 
 - Move PTC's `agent-instructions`, `skill-filesystem` and `tool-skill` inside

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Bridge the Host Forge panel's Git commands into the WSL world. On a WSL UNC
+  workspace the Windows `windows-acl` workspace grant failed with
+  `GetNamedSecurityInfoW` (Win32 1) before Git started, and an unconfined
+  Windows git rejected the share as dubious ownership. Forge's marked Git
+  commands now bypass that ACL wrapper on WSL roots and execute the
+  distribution's own git through the WSL broker; absolute path output from
+  `rev-parse` is translated back to UNC for the Host filesystem. Other host Git
+  callers and non-WSL workspaces stay on the Host provider.
+- Extend the helper `exec` operation with independent stdout/stderr caps,
+  stdin EOF/data handling, and token-scoped `abortExec` so Forge's timeout can
+  kill a slow Linux git child. `/state` and `/doctor` report `forgeGit`.
+
 ## 1.8.2
 
 - Move PTC's `agent-instructions`, `skill-filesystem` and `tool-skill` inside

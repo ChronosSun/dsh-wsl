@@ -17,6 +17,7 @@ const execFileAsync = promisify(execFile)
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
 let jobs = new Map()
+const execs = new Map()
 
 function hello() {
   return {
@@ -409,15 +410,55 @@ async function handle(req) {
     }
     case 'exec': {
       // Bounded one-shot; the plugin's subprocess provider drives longer work.
+      // Optional token/stdin/caps let the Forge bridge abort a timed-out git
+      // command and keep stdout/stderr truncation independent.
       return await new Promise((resolve) => {
-        const child = spawn(req.argv[0], req.argv.slice(1), { cwd: req.cwd, env: { ...process.env, ...(req.env ?? {}) } })
-        let out = '', err = '', truncated = false
-        const cap = req.maxBytes ?? 1 << 20
-        child.stdout.on('data', (d) => { if (out.length < cap) out += d.toString('utf8'); else truncated = true })
-        child.stderr.on('data', (d) => { if (err.length < cap) err += d.toString('utf8'); else truncated = true })
-        child.on('error', (e) => resolve({ code: -1, out, err: err + String(e), truncated }))
-        child.on('close', (code, signal) => resolve({ code, signal, out, err, truncated }))
+        const outCap = req.stdoutMaxBytes ?? req.maxBytes ?? 1 << 20
+        const errCap = req.stderrMaxBytes ?? req.maxBytes ?? 1 << 20
+        let child
+        try {
+          child = spawn(req.argv[0], req.argv.slice(1), {
+            cwd: req.cwd,
+            env: { ...process.env, ...(req.env ?? {}) },
+            stdio: ['pipe', 'pipe', 'pipe'],
+          })
+        } catch (error) {
+          resolve({ code: -1, out: '', err: String(error), truncated: false, outTruncated: false, errTruncated: false })
+          return
+        }
+        if (req.token) execs.set(req.token, child)
+        let out = '', err = ''
+        let outTruncated = false, errTruncated = false, settled = false
+        const finish = (result) => {
+          if (settled) return
+          settled = true
+          if (req.token) execs.delete(req.token)
+          resolve({ ...result, truncated: outTruncated || errTruncated, outTruncated, errTruncated })
+        }
+        const append = (current, chunk, cap, setTruncated) => {
+          const text = chunk.toString('utf8')
+          const room = cap - current.length
+          if (room <= 0) {
+            setTruncated(true)
+            return current
+          }
+          if (text.length > room) setTruncated(true)
+          return current + text.slice(0, room)
+        }
+        child.stdout.on('data', (d) => { out = append(out, d, outCap, (value) => { outTruncated = value }) })
+        child.stderr.on('data', (d) => { err = append(err, d, errCap, (value) => { errTruncated = value }) })
+        child.stdin?.on('error', () => {})
+        if (req.stdinData) child.stdin?.end(req.stdin)
+        else child.stdin?.end()
+        child.on('error', (e) => finish({ code: -1, out, err: err + String(e), signal: null }))
+        child.on('close', (code, signal) => finish({ code, signal, out, err }))
       })
+    }
+    case 'abortExec': {
+      const child = execs.get(req.token)
+      if (!child) return { aborted: false }
+      try { child.kill('SIGKILL') } catch {}
+      return { aborted: true }
     }
     case 'which': {
       const { command } = req

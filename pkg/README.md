@@ -64,6 +64,12 @@ different product.
   from Linux git. The Host recorder remains the event source and fallback; the
   card's open action still uses the Host's UNC coordinates. Absolute UNC display
   paths are translated to Linux; relative paths are already neutral.
+- **Host Forge Git status in WSL.** The session right panel's branch and local
+  changes rows run their Git inspection through the distribution's git. The
+  Windows ACL workspace grant is skipped only for Forge's marked Git commands on
+  a WSL UNC root; absolute paths printed by `rev-parse` are translated back to
+  UNC for the Host filesystem, and Forge's timeout aborts the Linux git child.
+  Other host Git callers and non-WSL workspaces stay on the Host provider.
 - **Linux-native worktree creation.** `create_wsl_worktree` creates a retained
   Git worktree with Linux git and returns its path, branch and base commit.
   The Session working directory is unchanged, so pass the returned path (or
